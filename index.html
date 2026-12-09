@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="作戦盤">
+<meta name="theme-color" content="#1d1c19">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>コーチングボード</title>
+<style>
+/* VOICE: コートサイドで一瞬で伝わる道具。静かで、迷わせない
+   IDEA: マグネット式の作戦盤。ボードが主役、枠は黒子
+   PICTURE: メープル材の床に描いたコートそのもの
+   COLOUR and TYPE: 床のメープル、選手の赤と青、選んだ道具だけボールのオレンジ / 日本語ゴシック太め
+   LAYOUT: 左に描く道具、中央にコート、右に場面の操作。縦置きでは上下に回す */
+:root{color-scheme:light dark;--bg:light-dark(#f2eee5,#141513);--ink:light-dark(#1d1c19,#ecebe6);--panel:light-dark(#fffdf8,#21231f);--line:light-dark(#d8d0bf,#373a33);--sub:light-dark(#6d675b,#a3a196);--acc:#e2641e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 15px/1.4 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",sans-serif;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:4px 8px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button:disabled{opacity:.35}
+[hidden]{display:none!important}
+@media (display-mode:standalone){#fs{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:8px;padding:8px 10px}
+.top .nav{display:flex;align-items:center;gap:4px}
+.top .nav button{width:48px;font-size:22px;line-height:1}
+#num{min-width:58px;text-align:center;font-variant-numeric:tabular-nums;font-size:16px}
+#title{flex:1;height:44px;font:700 17px/1 inherit;font-family:inherit;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);-webkit-user-select:text;user-select:text}
+#title::placeholder{color:var(--sub);font-weight:500}
+#mode{min-width:96px}
+</style>
+<header class="top">
+  <div class="nav">
+    <button id="prev" aria-label="前の場面">‹</button>
+    <span id="num">1 / 1</span>
+    <button id="next" aria-label="次の場面">›</button>
+  </div>
+  <input id="title" maxlength="30" placeholder="場面（例：右ウイングでボールを持った）" autocomplete="off">
+  <button id="mode">オールコート</button>
+  <button id="fs">全画面</button>
+</header>
+
+<style>
+.stage{display:grid;grid-template-columns:96px minmax(0,1fr) 116px;gap:8px;padding:0 10px 10px;min-height:0}
+.rail{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0}
+.tool{display:grid;justify-items:center;gap:1px;padding:5px 4px;font-size:13px}
+.tool svg{width:36px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tool[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.sw{display:flex;justify-content:space-between;gap:4px;padding:4px 2px}
+.sw button{width:26px;min-height:26px;height:26px;border-radius:50%;padding:0;border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--acc)}
+.lab{font-size:12px;color:var(--sub);padding:6px 2px 0}
+.acts button{font-size:14px}
+#del.warn{background:#c62f22;border-color:#c62f22;color:#fff}
+.board{position:relative;min-height:0;border-radius:12px;overflow:hidden;background:#cfae7c;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.board svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.board text{font-family:inherit;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.board [data-l] path:not(.hit),.board [data-l] line,.board [data-l] circle{pointer-events:none}
+.board svg:not([data-tool=erase]) .hit{pointer-events:none}
+.board svg[data-tool=erase] [data-l] circle{pointer-events:all}
+.board svg[data-tool=move] [data-t]{cursor:grab}
+@media (max-width:720px),(orientation:portrait) and (max-width:900px){
+  .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .rail{flex-direction:row;overflow-x:auto;overflow-y:hidden;padding-bottom:2px}
+  .rail>*{flex:none}.tool{min-width:66px}.acts button{white-space:nowrap}
+  .lab{align-self:center;padding:0 2px}
+  .sw{align-items:center}
+}
+</style>
+<main class="stage">
+  <nav class="rail tools" aria-label="道具">
+    <button class="tool" data-tool="move"><svg viewBox="0 0 36 14"><path d="M3 7h11" stroke-dasharray="2 2.5"/><circle cx="24" cy="7" r="5" fill="currentColor"/></svg>動かす</button>
+    <button class="tool" data-tool="run"><svg viewBox="0 0 36 14"><path d="M3 11Q15 1 29 7"/><path d="M25 3l6 4.5-6.5 2.2" fill="currentColor"/></svg>走る</button>
+    <button class="tool" data-tool="pass"><svg viewBox="0 0 36 14"><path d="M3 7h24" stroke-dasharray="3.5 2.5"/><path d="M26 3l6 4-6 4z" fill="currentColor"/></svg>パス</button>
+    <button class="tool" data-tool="drib"><svg viewBox="0 0 36 14"><path d="M3 7l2.5-3 3 6 3-6 3 6 3-6 3 6 2.5-3h3"/><path d="M27 3l6 4-6 4z" fill="currentColor"/></svg>ドリブル</button>
+    <button class="tool" data-tool="scr"><svg viewBox="0 0 36 14"><path d="M3 7h23"/><path d="M27 1.5v11" stroke-width="2.6"/></svg>スクリーン</button>
+    <button class="tool" data-tool="look"><svg viewBox="0 0 36 14"><circle cx="18" cy="7" r="5.6" fill="rgba(255,200,0,.45)" stroke-dasharray="2 1.6"/></svg>見る</button>
+    <button class="tool" data-tool="erase"><svg viewBox="0 0 36 14"><path d="M12 2l12 10M24 2L12 12"/></svg>消す</button>
+    <div class="lab">線の色</div>
+    <div class="sw">
+      <button data-c="0" style="background:#222" aria-label="黒"></button>
+      <button data-c="1" style="background:#d23c1e" aria-label="赤"></button>
+      <button data-c="2" style="background:#1e66b4" aria-label="青"></button>
+    </div>
+  </nav>
+
+  <div class="board"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+  <nav class="rail acts" aria-label="操作">
+    <button id="undo">元に戻す</button>
+    <button id="clear">線を全部消す</button>
+    <button id="reset">配置を戻す</button>
+    <button id="df">DFを隠す</button>
+    <div class="lab">場面</div>
+    <button id="add">新しい場面</button>
+    <button id="dup">複製して次へ</button>
+    <button id="del">削除</button>
+    <div class="lab">保存</div>
+    <button id="out">書き出し</button>
+    <button id="in">読み込み</button>
+  </nav>
+</main>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px;z-index:5}
+.card{width:min(560px,94vw);background:var(--panel);border-radius:14px;padding:18px;display:grid;gap:10px}
+.card h2{margin:0;font-size:18px}
+.card p{margin:0;color:var(--sub);font-weight:500;font-size:14px}
+.card textarea{width:100%;height:200px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink);-webkit-user-select:text;user-select:text}
+.card .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.card .row .main{background:var(--acc);border-color:var(--acc);color:#fff}
+#msg{color:var(--acc);min-height:1.4em}
+</style>
+<div class="modal" id="io" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="ioh">
+    <h2 id="ioh"></h2>
+    <p id="iop"></p>
+    <textarea id="iot" spellcheck="false"></textarea>
+    <div id="msg"></div>
+    <div class="row">
+      <button id="ioclose">閉じる</button>
+      <button id="iogo" class="main"></button>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const svg=$('#svg');
+const COL=['#222','#d23c1e','#1e66b4'];
+const BASK=[75,15.75];
+const KEY='cboard.v1';
+const f=p=>p[0].toFixed(1)+','+p[1].toFixed(1);
+const r1=v=>Math.round(v*10)/10;
+
+function defTokens(mode){
+  const o={o1:[75,100],o2:[126,60],o3:[24,60],o4:[12,14],o5:[100,38]};
+  const t={};
+  for(const k in o){
+    const [x,y]=o[k];t[k]=[x,y];
+    const dx=BASK[0]-x,dy=BASK[1]-y,L=Math.hypot(dx,dy)||1;
+    t['d'+k[1]]=[r1(x+dx/L*11),r1(y+dy/L*11)];
+  }
+  t.ball=[o.o1[0]+6,o.o1[1]-5];
+  if(mode==='full')for(const k in t)t[k]=[t[k][1],t[k][0]];
+  return t;
+}
+const newScene=(mode='half')=>({title:'',mode,t:defTokens(mode),l:[]});
+
+let S={scenes:[newScene()],i:0};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.scenes)&&d.scenes.length)S=d;}catch(e){}
+if(!(S.i>=0&&S.i<S.scenes.length))S.i=0;
+let tool='move',ci=0,showD=true,hist=[],act=null,delT=0;
+const cur=()=>S.scenes[S.i];
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function push(){hist.push(JSON.stringify(cur()));if(hist.length>60)hist.shift();}
+function undo(){if(!hist.length)return;S.scenes[S.i]=JSON.parse(hist.pop());save();render();}
+
+function half(){
+  const ln='fill="none" stroke="#5b3d21" stroke-width=".55"';
+  return `<rect x="50.5" y="0" width="49" height="58" fill="#dfb57a"/>
+  <rect x="0" y="0" width="150" height="140" ${ln}/>
+  <rect x="50.5" y="0" width="49" height="58" ${ln}/>
+  <path d="M57,58A18,18 0 0 0 93,58" ${ln}/>
+  <path d="M57,58A18,18 0 0 1 93,58" ${ln} stroke-dasharray="2 2"/>
+  <path d="M9,0V29.9A67.5,67.5 0 0 0 141,29.9V0" ${ln}/>
+  <path d="M62.5,15.75A12.5,12.5 0 0 0 87.5,15.75" ${ln}/>
+  <path d="M57,140A18,18 0 0 1 93,140" ${ln}/>
+  <line x1="66" y1="12" x2="84" y2="12" stroke="#5b3d21" stroke-width="1.1"/>
+  <circle cx="75" cy="15.75" r="2.3" fill="none" stroke="#c4501d" stroke-width=".8"/>`;
+}
+function court(m){
+  if(m==='half')return `<rect x="-8" y="-8" width="166" height="156" fill="#cfae7c"/><rect width="150" height="140" fill="#ecd3a4"/>${half()}`;
+  return `<rect x="-8" y="-8" width="296" height="166" fill="#cfae7c"/><rect width="280" height="150" fill="#ecd3a4"/><g transform="matrix(0,1,1,0,0,0)">${half()}</g><g transform="matrix(0,1,-1,0,280,0)">${half()}</g>`;
+}
+
+function smooth(p){
+  if(p.length<3)return `M${f(p[0])}L${f(p[p.length-1])}`;
+  let d=`M${f(p[0])}`;
+  for(let i=1;i<p.length-1;i++){const m=[(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2];d+=`Q${f(p[i])} ${f(m)}`;}
+  return d+`L${f(p[p.length-1])}`;
+}
+function resample(p,st){
+  const out=[p[0]];let acc=0;
+  for(let i=1;i<p.length;i++){
+    let a=p[i-1],b=p[i],seg=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    while(seg>0&&acc+seg>=st){const t=(st-acc)/seg;const q=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];out.push(q);a=q;seg=Math.hypot(b[0]-a[0],b[1]-a[1]);acc=0;}
+    acc+=seg;
+  }
+  out.push(p[p.length-1]);return out;
+}
+function zig(p){
+  const r=resample(p,2.4);if(r.length<5)return smooth(p);
+  let d=`M${f(r[0])}`;
+  for(let k=1;k<r.length-2;k++){
+    const a=r[k-1],b=r[k+1];let nx=-(b[1]-a[1]),ny=b[0]-a[0];const L=Math.hypot(nx,ny)||1,s=k%2?1.9:-1.9;
+    d+=`L${f([r[k][0]+nx/L*s,r[k][1]+ny/L*s])}`;
+  }
+  return d+`L${f(r[r.length-1])}`;
+}
+function lineEl(l,i){
+  const c=COL[l.c||0];
+  if(l.k==='look'){
+    const [x,y]=l.p[0];
+    return `<g data-l="${i}"><circle cx="${x}" cy="${y}" r="${l.r}" fill="rgba(255,205,0,.32)" stroke="#a87e00" stroke-width=".7" stroke-dasharray="2 1.4"/><text x="${x}" y="${r1(y-l.r-3)}" font-size="4.6" fill="#7a5a00">見る</text></g>`;
+  }
+  let d,dash='',mk=` marker-end="url(#a${l.c||0})"`,extra='';
+  if(l.k==='pass'){d=`M${f(l.p[0])}L${f(l.p[l.p.length-1])}`;dash=' stroke-dasharray="3 2"';}
+  else if(l.k==='drib')d=zig(l.p);
+  else d=smooth(l.p);
+  if(l.k==='scr'){
+    mk='';const n=l.p.length,E=l.p[n-1],A=l.p[Math.max(0,n-4)];
+    const dx=E[0]-A[0],dy=E[1]-A[1],L=Math.hypot(dx,dy)||1,px=-dy/L*4.5,py=dx/L*4.5;
+    extra=`<line x1="${r1(E[0]+px)}" y1="${r1(E[1]+py)}" x2="${r1(E[0]-px)}" y2="${r1(E[1]-py)}" stroke="${c}" stroke-width="1.9" stroke-linecap="round"/>`;
+  }
+  return `<g data-l="${i}"><path class="hit" d="${d}" fill="none" stroke="transparent" stroke-width="8"/><path d="${d}" fill="none" stroke="${c}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"${dash}${mk}/>${extra}</g>`;
+}
+function toks(s){
+  let h='';
+  if(showD)for(let n=1;n<=5;n++){const [x,y]=s.t['d'+n];h+=`<g data-t="d${n}" transform="translate(${x},${y})"><circle r="5.4" fill="#fff" stroke="#1e5fa8" stroke-width="1.4"/><text font-size="6.2" fill="#1e5fa8">${n}</text></g>`;}
+  for(let n=1;n<=5;n++){const [x,y]=s.t['o'+n];h+=`<g data-t="o${n}" transform="translate(${x},${y})"><circle r="5.6" fill="#c8312b" stroke="#fff" stroke-width=".9"/><text font-size="6.4" fill="#fff">${n}</text></g>`;}
+  const [bx,by]=s.t.ball;
+  h+=`<g data-t="ball" transform="translate(${bx},${by})"><circle r="4.5" fill="transparent"/><circle r="3" fill="#e8742a" stroke="#6b3410" stroke-width=".55"/><path d="M-3,0H3M0,-3V3" stroke="#6b3410" stroke-width=".4"/></g>`;
+  return h;
+}
+
+function draw(){
+  const s=cur();
+  svg.setAttribute('viewBox',s.mode==='half'?'-8 -8 166 156':'-8 -8 296 166');
+  const defs=`<defs>${COL.map((c,i)=>`<marker id="a${i}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${c}"/></marker>`).join('')}</defs>`;
+  svg.innerHTML=defs+court(s.mode)+`<g>${s.l.map(lineEl).join('')}</g><path id="pv" fill="none" stroke="${COL[ci]}" stroke-width="1.3" stroke-dasharray="1.6 1.6" pointer-events="none"/><g>${toks(s)}</g>`;
+}
+function ui(){
+  const s=cur();
+  $('#num').textContent=`${S.i+1} / ${S.scenes.length}`;
+  if(document.activeElement!==$('#title'))$('#title').value=s.title||'';
+  $('#mode').textContent=s.mode==='half'?'オールコート':'ハーフコート';
+  $('#prev').disabled=S.i===0;$('#next').disabled=S.i===S.scenes.length-1;
+  $('#undo').disabled=!hist.length;
+  $('#df').textContent=showD?'DFを隠す':'DFを表示';
+  document.querySelectorAll('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===tool));
+  document.querySelectorAll('[data-c]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.c===ci));
+  svg.dataset.tool=tool;
+}
+function render(){draw();ui();}
+
+function pt(e){const m=svg.getScreenCTM().inverse();const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return [p.x,p.y];}
+function clamp(p){const full=cur().mode==='full';return [r1(Math.min(Math.max(p[0],-5),full?285:155)),r1(Math.min(Math.max(p[1],-5),full?155:145))];}
+const circ=(c,r)=>`M${r1(c[0]-r)},${r1(c[1])}a${r1(r)},${r1(r)} 0 1 0 ${r1(2*r)},0a${r1(r)},${r1(r)} 0 1 0 ${r1(-2*r)},0`;
+
+svg.addEventListener('pointerdown',e=>{
+  if(act)return;
+  const p=pt(e);
+  if(tool==='move'){
+    const g=e.target.closest('[data-t]');if(!g)return;
+    const q=cur().t[g.dataset.t];push();
+    act={k:'drag',id:g.dataset.t,g,off:[q[0]-p[0],q[1]-p[1]],moved:false};
+  }else if(tool==='erase'){
+    const g=e.target.closest('[data-l]');
+    if(g){push();cur().l.splice(+g.dataset.l,1);save();render();}
+    return;
+  }else if(tool==='look')act={k:'look',c:clamp(p),r:9};
+  else act={k:'line',p:[clamp(p)]};
+  svg.setPointerCapture(e.pointerId);e.preventDefault();
+});
+svg.addEventListener('pointermove',e=>{
+  if(!act)return;
+  const p=pt(e),pv=$('#pv');
+  if(act.k==='drag'){
+    const q=clamp([p[0]+act.off[0],p[1]+act.off[1]]);
+    cur().t[act.id]=q;act.moved=true;act.g.setAttribute('transform',`translate(${q[0]},${q[1]})`);
+  }else if(act.k==='line'){
+    const last=act.p[act.p.length-1],q=clamp(p);
+    if(Math.hypot(q[0]-last[0],q[1]-last[1])>=1.6)act.p.push(q);
+    pv.setAttribute('d',tool==='pass'?`M${f(act.p[0])}L${f(act.p[act.p.length-1])}`:smooth(act.p));
+  }else{
+    act.r=Math.max(6,Math.hypot(p[0]-act.c[0],p[1]-act.c[1]));
+    pv.setAttribute('d',circ(act.c,act.r));
+  }
+});
+function end(){
+  if(!act)return;
+  const a=act;act=null;
+  if(a.k==='drag'){if(!a.moved)hist.pop();save();ui();return;}
+  if(a.k==='line'){
+    let len=0;for(let i=1;i<a.p.length;i++)len+=Math.hypot(a.p[i][0]-a.p[i-1][0],a.p[i][1]-a.p[i-1][1]);
+    if(len>=4){push();cur().l.push({k:tool,p:tool==='pass'?[a.p[0],a.p[a.p.length-1]]:a.p,c:ci});save();}
+  }else{push();cur().l.push({k:'look',p:[a.c],r:r1(a.r),c:0});save();}
+  render();
+}
+svg.addEventListener('pointerup',end);
+svg.addEventListener('pointercancel',end);
+
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;ui();});
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ci=+b.dataset.c;if(tool==='move'||tool==='erase'||tool==='look')tool='run';render();});
+$('#undo').onclick=undo;
+$('#clear').onclick=()=>{if(!cur().l.length)return;push();cur().l=[];save();render();};
+$('#reset').onclick=()=>{push();cur().t=defTokens(cur().mode);save();render();};
+$('#df').onclick=()=>{showD=!showD;render();};
+$('#mode').onclick=()=>{
+  const s=cur(),toHalf=s.mode==='full';push();
+  const tr=q=>{let [x,y]=q;if(toHalf&&x>140)x=280-x;return [y,x];};
+  for(const k in s.t)s.t[k]=tr(s.t[k]);
+  s.l.forEach(l=>l.p=l.p.map(tr));
+  s.mode=toHalf?'half':'full';save();render();
+};
+function go(i){if(i<0||i>=S.scenes.length)return;S.i=i;hist=[];save();render();}
+$('#prev').onclick=()=>go(S.i-1);
+$('#next').onclick=()=>go(S.i+1);
+$('#add').onclick=()=>{S.scenes.splice(S.i+1,0,newScene(cur().mode));go(S.i+1);};
+$('#dup').onclick=()=>{const c=JSON.parse(JSON.stringify(cur()));c.l=[];S.scenes.splice(S.i+1,0,c);go(S.i+1);};
+$('#del').onclick=()=>{
+  const b=$('#del');
+  if(!b.classList.contains('warn')){b.classList.add('warn');b.textContent='もう一度で削除';clearTimeout(delT);delT=setTimeout(()=>{b.classList.remove('warn');b.textContent='削除';},2500);return;}
+  clearTimeout(delT);b.classList.remove('warn');b.textContent='削除';
+  if(S.scenes.length===1)S.scenes=[newScene(cur().mode)];else S.scenes.splice(S.i,1);
+  go(Math.min(S.i,S.scenes.length-1));
+};
+$('#title').addEventListener('input',e=>{cur().title=e.target.value;save();});
+
+let ioMode='';
+function openIO(m){
+  ioMode=m;$('#msg').textContent='';
+  if(m==='out'){
+    $('#ioh').textContent='場面を書き出す';
+    $('#iop').textContent='この文字をコピーして、メモやファイルに保存しておいてください。別の端末では「読み込み」に貼り付けると同じ場面が出ます。';
+    $('#iot').value=JSON.stringify({v:1,scenes:S.scenes});$('#iot').readOnly=true;
+    $('#iogo').textContent='コピー';
+  }else{
+    $('#ioh').textContent='場面を読み込む';
+    $('#iop').textContent='書き出した文字を貼り付けてください。今ある場面は、読み込んだ場面に置き換わります。';
+    $('#iot').value='';$('#iot').readOnly=false;
+    $('#iogo').textContent='読み込んで置き換え';
+  }
+  $('#io').hidden=false;
+}
+$('#out').onclick=()=>openIO('out');
+$('#in').onclick=()=>openIO('in');
+$('#ioclose').onclick=()=>{$('#io').hidden=true;};
+$('#iogo').onclick=()=>{
+  const t=$('#iot');
+  if(ioMode==='out'){
+    navigator.clipboard.writeText(t.value).then(()=>{$('#msg').textContent='コピーしました';}).catch(()=>{t.select();$('#msg').textContent='自動でコピーできませんでした。文字を長押しして全選択→コピーしてください';});
+    return;
+  }
+  try{
+    const d=JSON.parse(t.value),sc=Array.isArray(d)?d:d.scenes;
+    if(!Array.isArray(sc)||!sc.length||!sc.every(s=>s&&s.t&&Array.isArray(s.l)&&(s.mode==='half'||s.mode==='full')))throw 0;
+    S={scenes:sc.map(s=>({title:String(s.title||'').slice(0,30),mode:s.mode,t:s.t,l:s.l})),i:0};
+    hist=[];save();render();$('#io').hidden=true;
+  }catch(e){$('#msg').textContent='読み込めませんでした。書き出した文字を全部そのまま貼り付けてください';}
+};
+$('#fs').onclick=()=>{
+  const d=document,el=d.documentElement,b=$('#fs');
+  const on=d.fullscreenElement||d.webkitFullscreenElement;
+  const fail=()=>{b.textContent='できません';setTimeout(()=>{b.textContent='全画面';},2000);};
+  try{
+    if(on){(d.exitFullscreen||d.webkitExitFullscreen).call(d);return;}
+    const req=el.requestFullscreen||el.webkitRequestFullscreen;
+    if(!req){fail();return;}
+    const r=req.call(el);if(r&&r.catch)r.catch(fail);
+  }catch(e){fail();}
+};
+const fsc=()=>{$('#fs').textContent=(document.fullscreenElement||document.webkitFullscreenElement)?'全画面を戻す':'全画面';};
+document.addEventListener('fullscreenchange',fsc);document.addEventListener('webkitfullscreenchange',fsc);
+document.addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA/.test(e.target.tagName))return;
+  if(e.key==='ArrowLeft')go(S.i-1);
+  else if(e.key==='ArrowRight')go(S.i+1);
+  else if((e.metaKey||e.ctrlKey)&&e.key==='z'){e.preventDefault();undo();}
+});
+render();
+if(navigator.standalone)$('#fs').hidden=true;
+if('serviceWorker' in navigator)window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});
+}
+</script>
+</body>
+</html>
